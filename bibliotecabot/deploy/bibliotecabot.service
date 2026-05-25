@@ -1,0 +1,24 @@
+[Unit]
+Description=BibliotecaBot - Biblioteca BICF Telegram booking bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bibliotecabot
+Group=bibliotecabot
+WorkingDirectory=/opt/bibliotecabot
+EnvironmentFile=/opt/bibliotecabot/.env
+ExecStart=/opt/bibliotecabot/venv/bin/python main.py
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=bibliotecabot
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+
