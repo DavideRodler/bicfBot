@@ -6,4 +6,4 @@ venv/
 config.json
 .env
 *.log
-
+*:Zone.Identifier
