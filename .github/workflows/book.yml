@@ -18,6 +18,11 @@ jobs:
     env:
       BIBLIO_USER: DaveRod
       BIBLIO_PASS: ${{ secrets.BIBLIO_PASS }}
+      BIBLIO2_USER: ${{ secrets.BIBLIO2_USER }}
+      BIBLIO2_PASS: ${{ secrets.BIBLIO2_PASS }}
+      BIBLIO2_CF: ${{ secrets.BIBLIO2_CF }}
+      BIBLIO2_NAME: ${{ secrets.BIBLIO2_NAME }}
+      BIBLIO2_EMAIL: ${{ secrets.BIBLIO2_EMAIL }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}

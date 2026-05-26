@@ -5,6 +5,8 @@ import logging
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from datetime import datetime, time as datetime_time
 from zoneinfo import ZoneInfo
 
@@ -23,6 +25,16 @@ COGNOME_NOME = "Davide Rodler"
 EMAIL = "davide.rodler@gmail.com"
 
 
+@dataclass(frozen=True)
+class Account:
+    label: str
+    username: str
+    password: str
+    cf: str
+    cognome_nome: str
+    email: str
+
+
 def wait_until_7am_rome() -> None:
     timezone = ZoneInfo(TIMEZONE)
     target_time = datetime_time(7, 0)
@@ -39,95 +51,180 @@ def wait_until_7am_rome() -> None:
 
 
 def main() -> int:
-    username = _required_env("BIBLIO_USER")
-    password = _required_env("BIBLIO_PASS")
     telegram_token = _required_env("TELEGRAM_BOT_TOKEN")
     telegram_chat_id = _required_env("TELEGRAM_CHAT_ID")
+    accounts = _load_accounts()
 
     if _env_bool("DRY_RUN"):
-        return _run_dry_run(username, password, telegram_token, telegram_chat_id)
+        return _run_dry_run(accounts, telegram_token, telegram_chat_id)
 
     wait_until_7am_rome()
+    return _run_bookings(accounts, telegram_token, telegram_chat_id)
 
-    try:
-        booking = book_slot(
-            username=username,
-            password=password,
-            cf=CF,
-            cognome_nome=COGNOME_NOME,
-            email=EMAIL,
-        )
-    except BookingError as exc:
-        logger.exception("Prenotazione fallita")
-        _send_telegram_message(
-            telegram_token,
-            telegram_chat_id,
-            f"Prenotazione BICF fallita: {exc}",
-        )
-        return 1
 
-    code = _get_booking_code(booking)
-    resource_name = _get_resource_name(booking)
-    message = (
-        "Prenotazione BICF confermata.\n"
-        f"Codice: {code}\n"
-        f"Posto: {resource_name}"
-    )
-    _send_telegram_message(telegram_token, telegram_chat_id, message)
+def _run_bookings(
+    accounts: list[Account],
+    telegram_token: str,
+    telegram_chat_id: str,
+) -> int:
+    failed = False
 
-    qr_code = booking.get("qr_code")
-    if isinstance(qr_code, str) and qr_code:
-        _send_telegram_photo(
-            telegram_token,
-            telegram_chat_id,
-            _decode_qr_code(qr_code),
-            caption=f"QR prenotazione {code}",
-        )
-    else:
-        logger.warning("QR code non presente nella risposta di prenotazione")
+    with ThreadPoolExecutor(max_workers=len(accounts)) as executor:
+        futures = {
+            executor.submit(
+                book_slot,
+                username=account.username,
+                password=account.password,
+                cf=account.cf,
+                cognome_nome=account.cognome_nome,
+                email=account.email,
+            ): account
+            for account in accounts
+        }
 
-    return 0
+        for future in as_completed(futures):
+            account = futures[future]
+            try:
+                booking = future.result()
+            except BookingError as exc:
+                logger.exception("Prenotazione fallita per %s", account.label)
+                _send_telegram_message(
+                    telegram_token,
+                    telegram_chat_id,
+                    f"Prenotazione BICF fallita per {account.label}: {exc}",
+                )
+                failed = True
+                continue
+
+            _send_booking_success(telegram_token, telegram_chat_id, account, booking)
+
+    return 1 if failed else 0
 
 
 def _run_dry_run(
-    username: str,
-    password: str,
+    accounts: list[Account],
     telegram_token: str,
     telegram_chat_id: str,
 ) -> int:
     target_date = datetime.now(ZoneInfo(TIMEZONE)).date()
-    try:
-        session = login(username, password)
-        slots = get_slots(session, target_date)
-    except BookingError as exc:
-        logger.exception("Dry run fallito")
-        _send_telegram_message(
-            telegram_token,
-            telegram_chat_id,
-            f"Test collegamenti BICF fallito: {exc}",
-        )
-        return 1
+    failed = False
 
-    _send_telegram_message(
-        telegram_token,
-        telegram_chat_id,
-        "Test collegamenti BICF riuscito.\n"
-        f"Login CAS: OK\n"
-        f"Slot letti per {target_date.isoformat()}: {len(slots)}\n"
-        "Prenotazione non eseguita.",
+    with ThreadPoolExecutor(max_workers=len(accounts)) as executor:
+        futures = {
+            executor.submit(_dry_run_account, account, target_date): account
+            for account in accounts
+        }
+
+        for future in as_completed(futures):
+            account = futures[future]
+            try:
+                slot_count = future.result()
+            except BookingError as exc:
+                logger.exception("Dry run fallito per %s", account.label)
+                _send_telegram_message(
+                    telegram_token,
+                    telegram_chat_id,
+                    f"Test collegamenti BICF fallito per {account.label}: {exc}",
+                )
+                failed = True
+                continue
+
+            _send_telegram_message(
+                telegram_token,
+                telegram_chat_id,
+                f"Test collegamenti BICF riuscito per {account.label}.\n"
+                "Login CAS: OK\n"
+                f"Slot letti per {target_date.isoformat()}: {slot_count}\n"
+                "Prenotazione non eseguita.",
+            )
+
+    return 1 if failed else 0
+
+
+def _load_accounts() -> list[Account]:
+    accounts = [
+        Account(
+            label=COGNOME_NOME,
+            username=_required_env("BIBLIO_USER"),
+            password=_required_env("BIBLIO_PASS"),
+            cf=CF,
+            cognome_nome=COGNOME_NOME,
+            email=EMAIL,
+        )
+    ]
+
+    second_account = _optional_account("BIBLIO2")
+    if second_account:
+        accounts.append(second_account)
+    return accounts
+
+
+def _optional_account(prefix: str) -> Account | None:
+    fields = {
+        "username": f"{prefix}_USER",
+        "password": f"{prefix}_PASS",
+        "cf": f"{prefix}_CF",
+        "cognome_nome": f"{prefix}_NAME",
+        "email": f"{prefix}_EMAIL",
+    }
+    values = {field: _env(env_name) for field, env_name in fields.items()}
+
+    if not any(values.values()):
+        return None
+
+    missing = [fields[name] for name, value in values.items() if not value]
+    if missing:
+        missing_env = ", ".join(missing)
+        raise SystemExit(f"Secrets secondo account incompleti: {missing_env}")
+
+    return Account(label=values["cognome_nome"], **values)
+
+
+def _dry_run_account(account: Account, target_date) -> int:
+    session = login(account.username, account.password)
+    return len(get_slots(session, target_date))
+
+
+def _send_booking_success(
+    token: str,
+    chat_id: str,
+    account: Account,
+    booking: dict,
+) -> None:
+    code = _get_booking_code(booking)
+    resource_name = _get_resource_name(booking)
+    message = (
+        f"Prenotazione BICF confermata per {account.label}.\n"
+        f"Codice: {code}\n"
+        f"Posto: {resource_name}"
     )
-    return 0
+    _send_telegram_message(token, chat_id, message)
+
+    qr_code = booking.get("qr_code")
+    if isinstance(qr_code, str) and qr_code:
+        _send_telegram_photo(
+            token,
+            chat_id,
+            _decode_qr_code(qr_code),
+            caption=f"QR prenotazione {account.label} {code}",
+        )
+    else:
+        logger.warning("QR code non presente per %s", account.label)
 
 
 def _required_env(name: str) -> str:
-    value = os.environ.get(name)
+    value = _env(name)
     if not value:
         raise SystemExit(f"Variabile ambiente mancante: {name}")
     return value
 
 
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def _env_bool(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+    return _env(name).lower() in {"1", "true", "yes", "on"}
 
 
 def _send_telegram_message(token: str, chat_id: str, text: str) -> None:

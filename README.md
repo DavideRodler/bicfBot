@@ -25,6 +25,16 @@ TELEGRAM_CHAT_ID
 
 CF, nome ed email sono hardcoded in `run_booking.py` come richiesto.
 
+Per prenotare anche un secondo account, aggiungere tutti questi secrets:
+
+```text
+BIBLIO2_USER
+BIBLIO2_PASS
+BIBLIO2_CF
+BIBLIO2_NAME
+BIBLIO2_EMAIL
+```
+
 ## Verifica locale
 
 ```bash
