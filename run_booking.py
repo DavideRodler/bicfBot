@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from booker import BookingError, TIMEZONE, book_slot
+from booker import BookingError, TIMEZONE, book_slot, get_slots, login
 
 logging.basicConfig(
     level=logging.INFO,
@@ -43,6 +43,9 @@ def main() -> int:
     password = _required_env("BIBLIO_PASS")
     telegram_token = _required_env("TELEGRAM_BOT_TOKEN")
     telegram_chat_id = _required_env("TELEGRAM_CHAT_ID")
+
+    if _env_bool("DRY_RUN"):
+        return _run_dry_run(username, password, telegram_token, telegram_chat_id)
 
     wait_until_7am_rome()
 
@@ -86,11 +89,45 @@ def main() -> int:
     return 0
 
 
+def _run_dry_run(
+    username: str,
+    password: str,
+    telegram_token: str,
+    telegram_chat_id: str,
+) -> int:
+    target_date = datetime.now(ZoneInfo(TIMEZONE)).date()
+    try:
+        session = login(username, password)
+        slots = get_slots(session, target_date)
+    except BookingError as exc:
+        logger.exception("Dry run fallito")
+        _send_telegram_message(
+            telegram_token,
+            telegram_chat_id,
+            f"Test collegamenti BICF fallito: {exc}",
+        )
+        return 1
+
+    _send_telegram_message(
+        telegram_token,
+        telegram_chat_id,
+        "Test collegamenti BICF riuscito.\n"
+        f"Login CAS: OK\n"
+        f"Slot letti per {target_date.isoformat()}: {len(slots)}\n"
+        "Prenotazione non eseguita.",
+    )
+    return 0
+
+
 def _required_env(name: str) -> str:
     value = os.environ.get(name)
     if not value:
         raise SystemExit(f"Variabile ambiente mancante: {name}")
     return value
+
+
+def _env_bool(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _send_telegram_message(token: str, chat_id: str, text: str) -> None:

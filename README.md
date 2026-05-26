@@ -31,3 +31,8 @@ CF, nome ed email sono hardcoded in `run_booking.py` come richiesto.
 python -m pip install -r requirements.txt
 python -c "from booker import book_slot, BookingError; print('OK')"
 ```
+
+## Test manuale
+
+Da GitHub Actions si puo avviare `Book BICF` con `dry_run=true` per verificare
+login CAS, lettura slot e Telegram senza creare prenotazioni.

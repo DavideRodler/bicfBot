@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Test login, slot e Telegram senza prenotare"
+        required: true
+        type: boolean
+        default: true
 
 jobs:
   book:
@@ -14,6 +20,7 @@ jobs:
       BIBLIO_PASS: ${{ secrets.BIBLIO_PASS }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
