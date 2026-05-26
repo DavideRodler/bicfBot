@@ -204,7 +204,11 @@ def book_slot(
     retry_seconds: int = 20,
     max_retries: int = 30,
 ) -> dict:
-    target = _coerce_date(target_date) if target_date is not None else date.today() + timedelta(days=1)
+    target = (
+        _coerce_date(target_date)
+        if target_date is not None
+        else datetime.now(ZoneInfo(TIMEZONE)).date()
+    )
     last_error: Exception | None = None
 
     for attempt in range(1, max_retries + 1):

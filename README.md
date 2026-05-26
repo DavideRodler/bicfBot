@@ -1,7 +1,7 @@
 # BICF Booker
 
 Bot Python per prenotare automaticamente un posto da 11 ore alla Biblioteca BICF
-tramite GitHub Actions alle 07:00 Europe/Rome.
+per il giorno stesso tramite GitHub Actions alle 07:00 Europe/Rome.
 
 ## File principali
 
