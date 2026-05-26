@@ -16,10 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      BIBLIO_USER: DaveRod
-      BIBLIO_PASS: ${{ secrets.BIBLIO_PASS }}
-      BIBLIO2_USER: ${{ secrets.BIBLIO2_USER }}
-      BIBLIO2_PASS: ${{ secrets.BIBLIO2_PASS }}
       BIBLIO2_CF: ${{ secrets.BIBLIO2_CF }}
       BIBLIO2_NAME: ${{ secrets.BIBLIO2_NAME }}
       BIBLIO2_EMAIL: ${{ secrets.BIBLIO2_EMAIL }}

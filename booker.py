@@ -46,12 +46,17 @@ class BookingError(Exception):
     """Raised when the booking flow cannot complete."""
 
 
+def make_session() -> requests.Session:
+    session = requests.Session()
+    session.headers.update(SESSION_HEADERS)
+    return session
+
+
 def login(username: str, password: str) -> requests.Session:
     if not username or not password:
         raise BookingError("Credenziali BICF mancanti.")
 
-    session = requests.Session()
-    session.headers.update(SESSION_HEADERS)
+    session = make_session()
 
     try:
         response = session.get(AUTH_URL, allow_redirects=True, timeout=DEFAULT_TIMEOUT)
@@ -121,6 +126,28 @@ def get_slots(session: requests.Session, target_date: date) -> list[dict]:
         raise BookingError(f"Errore di rete nel recupero slot: {exc}") from exc
 
     return _extract_slots(payload, target)
+
+
+def get_form_fields(session: requests.Session) -> list[dict]:
+    try:
+        response = session.get(
+            f"{API_BASE}/cliente/biblio/formData/{ENTRY_TYPE}",
+            headers=API_HEADERS,
+            allow_redirects=True,
+            timeout=DEFAULT_TIMEOUT,
+        )
+        _raise_for_status(response, "recupero campi form")
+        payload = response.json()
+    except ValueError as exc:
+        raise BookingError("Risposta formData non JSON.") from exc
+    except requests.RequestException as exc:
+        raise BookingError(f"Errore di rete nel recupero campi form: {exc}") from exc
+
+    if payload == "login":
+        raise BookingError("Il servizio richiede login per il form pubblico.")
+    if not isinstance(payload, list):
+        raise BookingError("Risposta formData in formato inatteso.")
+    return [field for field in payload if isinstance(field, dict)]
 
 
 def store_booking(
@@ -194,15 +221,17 @@ def confirm_booking(session: requests.Session, entry_id: int | str) -> dict:
 
 
 def book_slot(
-    username: str,
-    password: str,
     cf: str,
     cognome_nome: str,
     email: str,
+    username: str = "",
+    password: str = "",
     target_date: date | str | None = None,
     recaptcha_token: str = "",
     retry_seconds: int = 20,
     max_retries: int = 30,
+    require_login: bool = False,
+    confirm_after_store: bool = False,
 ) -> dict:
     target = (
         _coerce_date(target_date)
@@ -214,7 +243,7 @@ def book_slot(
     for attempt in range(1, max_retries + 1):
         try:
             logger.info("Tentativo prenotazione %s/%s per %s", attempt, max_retries, target)
-            session = login(username, password)
+            session = login(username, password) if require_login else make_session()
             slots = get_slots(session, target)
             slot = _pick_first_available(slots)
             if slot is None:
@@ -238,9 +267,11 @@ def book_slot(
             if entry_id is None:
                 raise BookingError("Risposta store senza entry id.")
 
-            confirmed = confirm_booking(session, entry_id)
-            if confirmed.get("status") != "updated":
-                raise BookingError(f"Conferma inattesa: {confirmed}")
+            confirmed = None
+            if confirm_after_store:
+                confirmed = confirm_booking(session, entry_id)
+                if confirmed.get("status") != "updated":
+                    raise BookingError(f"Conferma inattesa: {confirmed}")
 
             return {
                 **stored,

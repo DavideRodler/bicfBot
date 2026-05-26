@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from booker import BookingError, TIMEZONE, book_slot, get_slots, login
+from booker import BookingError, TIMEZONE, book_slot, get_form_fields, get_slots, make_session
 
 logging.basicConfig(
     level=logging.INFO,
@@ -28,8 +28,6 @@ EMAIL = "davide.rodler@gmail.com"
 @dataclass(frozen=True)
 class Account:
     label: str
-    username: str
-    password: str
     cf: str
     cognome_nome: str
     email: str
@@ -73,8 +71,6 @@ def _run_bookings(
         futures = {
             executor.submit(
                 book_slot,
-                username=account.username,
-                password=account.password,
                 cf=account.cf,
                 cognome_nome=account.cognome_nome,
                 email=account.email,
@@ -118,7 +114,7 @@ def _run_dry_run(
         for future in as_completed(futures):
             account = futures[future]
             try:
-                slot_count = future.result()
+                slot_count, field_codes = future.result()
             except BookingError as exc:
                 logger.exception("Dry run fallito per %s", account.label)
                 _send_telegram_message(
@@ -133,7 +129,8 @@ def _run_dry_run(
                 telegram_token,
                 telegram_chat_id,
                 f"Test collegamenti BICF riuscito per {account.label}.\n"
-                "Login CAS: OK\n"
+                "Form pubblico: OK\n"
+                f"Campi: {', '.join(field_codes)}\n"
                 f"Slot letti per {target_date.isoformat()}: {slot_count}\n"
                 "Prenotazione non eseguita.",
             )
@@ -145,8 +142,6 @@ def _load_accounts() -> list[Account]:
     accounts = [
         Account(
             label=COGNOME_NOME,
-            username=_required_env("BIBLIO_USER"),
-            password=_required_env("BIBLIO_PASS"),
             cf=CF,
             cognome_nome=COGNOME_NOME,
             email=EMAIL,
@@ -161,8 +156,6 @@ def _load_accounts() -> list[Account]:
 
 def _optional_account(prefix: str) -> Account | None:
     fields = {
-        "username": f"{prefix}_USER",
-        "password": f"{prefix}_PASS",
         "cf": f"{prefix}_CF",
         "cognome_nome": f"{prefix}_NAME",
         "email": f"{prefix}_EMAIL",
@@ -180,9 +173,15 @@ def _optional_account(prefix: str) -> Account | None:
     return Account(label=values["cognome_nome"], **values)
 
 
-def _dry_run_account(account: Account, target_date) -> int:
-    session = login(account.username, account.password)
-    return len(get_slots(session, target_date))
+def _dry_run_account(account: Account, target_date) -> tuple[int, list[str]]:
+    session = make_session()
+    fields = get_form_fields(session)
+    field_codes = [str(field.get("codice")) for field in fields if field.get("codice")]
+    required = {"codice_fiscale", "cognome_nome", "email"}
+    missing = sorted(required - set(field_codes))
+    if missing:
+        raise BookingError(f"Campi pubblici mancanti: {', '.join(missing)}")
+    return len(get_slots(session, target_date)), field_codes
 
 
 def _send_booking_success(

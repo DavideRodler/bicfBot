@@ -14,22 +14,18 @@ requirements.txt
 
 ## Variabili richieste
 
-Il workflow imposta `BIBLIO_USER=DaveRod`. Le altre variabili arrivano da
-GitHub Secrets:
+Il flusso pubblico BICF non richiede login CAS: usa CF, cognome/nome ed email.
+I dati principali sono hardcoded in `run_booking.py`. Come GitHub Secrets
+servono solo:
 
 ```text
-BIBLIO_PASS
 TELEGRAM_BOT_TOKEN
 TELEGRAM_CHAT_ID
 ```
 
-CF, nome ed email sono hardcoded in `run_booking.py` come richiesto.
-
 Per prenotare anche un secondo account, aggiungere tutti questi secrets:
 
 ```text
-BIBLIO2_USER
-BIBLIO2_PASS
 BIBLIO2_CF
 BIBLIO2_NAME
 BIBLIO2_EMAIL
