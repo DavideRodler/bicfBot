@@ -1,44 +1,33 @@
-# BibliotecaBot
+# BICF Booker
 
-Python Telegram bot scaffold for booking a full-day study spot at Biblioteca BICF,
-Universita degli Studi di Milano.
+Bot Python per prenotare automaticamente un posto da 11 ore alla Biblioteca BICF
+tramite GitHub Actions alle 07:00 Europe/Rome.
 
-The known public EasyStaff API calls are implemented and tested. The authenticated
-login POST and final booking POST/PUT are intentionally not guessed yet; see
-`FINDINGS.md`.
-
-## Layout
+## File principali
 
 ```text
-bibliotecabot/
-  main.py
-  bot.py
-  booker.py
-  config.py
-  scheduler.py
-  requirements.txt
-  deploy/
-tests/
+booker.py                  # login CAS, lettura slot, store e confirm
+run_booking.py             # entry point GitHub Actions e notifiche Telegram
+requirements.txt
+.github/workflows/book.yml
 ```
 
-## Local setup
+## Variabili richieste
+
+Il workflow imposta `BIBLIO_USER=DaveRod`. Le altre variabili arrivano da
+GitHub Secrets:
+
+```text
+BIBLIO_PASS
+TELEGRAM_BOT_TOKEN
+TELEGRAM_CHAT_ID
+```
+
+CF, nome ed email sono hardcoded in `run_booking.py` come richiesto.
+
+## Verifica locale
 
 ```bash
-cd bibliotecabot
-python3 -m venv venv
-. venv/bin/activate
-pip install -r requirements.txt
-cp deploy/.env.example .env
+python -m pip install -r requirements.txt
+python -c "from booker import book_slot, BookingError; print('OK')"
 ```
-
-Fill `.env`, then run:
-
-```bash
-python main.py
-```
-
-## Current limitation
-
-`login()` and `book_slot()` raise `EndpointNotConfirmed` until the real POST
-contracts are captured from DevTools or equivalent authenticated traffic.
-
